@@ -204,6 +204,8 @@ public class MainActivity extends Activity {
                         int code=(resp[6]&255)|((resp[7]&255)<<8);
                         long tx=(resp[8]&255L)|((resp[9]&255L)<<8)|((resp[10]&255L)<<16)|((resp[11]&255L)<<24);
                         add("MTP header length="+len+" type=0x"+Integer.toHexString(type)+" code=0x"+Integer.toHexString(code)+" tx="+tx);
+                        if(len==n && type==2 && code==0x1001) parseMtpDeviceInfo(resp,n);
+                        else add("Header không khớp GetDeviceInfo Data; bỏ qua giải mã dataset.");
                         add("Chỉ đọc thông tin thiết bị; chưa mở session, chưa gửi DTPT.");
                     } else add("Không đủ header MTP; cần kiểm tra USB transport.");
                 } else add("Không gửi đủ lệnh GetDeviceInfo; dừng an toàn.");
@@ -211,6 +213,80 @@ public class MainActivity extends Activity {
             finally {if(claimed)add("Release Interface 0: "+c.releaseInterface(mtp));c.close();add("Đã đóng USB; không ghi flash.");}
         }).start();
     }
+    private void parseMtpDeviceInfo(byte[] b,int n) {
+        try {
+            MtpCursor p=new MtpCursor(b,12,n);
+            int standard=p.u16();
+            long vendor=p.u32();
+            int version=p.u16();
+            String extensions=p.string();
+            int mode=p.u16();
+            int[] ops=p.array16();
+            int[] events=p.array16();
+            int[] props=p.array16();
+            int[] capture=p.array16();
+            int[] playback=p.array16();
+            String manufacturer=p.string();
+            String model=p.string();
+            String deviceVersion=p.string();
+            String serial=p.string();
+            add("=== MTP DEVICE INFO ĐÃ GIẢI MÃ ===");
+            add("StandardVersion="+standard+" ("+(standard/100.0)+")");
+            add("VendorExtensionID=0x"+Long.toHexString(vendor)+" MTPVersion="+version);
+            add("Extensions: "+extensions);
+            add("FunctionalMode="+mode);
+            add("OperationsSupported ("+ops.length+"): "+codes(ops));
+            add("EventsSupported ("+events.length+"): "+codes(events));
+            add("DeviceProperties ("+props.length+"): "+codes(props));
+            add("CaptureFormats ("+capture.length+"): "+codes(capture));
+            add("PlaybackFormats ("+playback.length+"): "+codes(playback));
+            add("Manufacturer: "+manufacturer);
+            add("Model: "+model);
+            add("DeviceVersion: "+deviceVersion);
+            add("SerialNumber: "+serial);
+            add("Dataset parsed bytes="+p.position()+"/"+n);
+            add("=== HẾT DEVICE INFO ===");
+        } catch(Exception e) {
+            add("Giải mã DeviceInfo lỗi tại offset/dữ liệu: "+e.getMessage());
+        }
+    }
+    private static String codes(int[] a) {
+        StringBuilder s=new StringBuilder();
+        for(int i=0;i<a.length;i++) {
+            if(i>0)s.append(", ");
+            s.append(String.format(java.util.Locale.US,"0x%04X",a[i]));
+        }
+        return s.toString();
+    }
+    private static final class MtpCursor {
+        private final byte[] b; private final int end; private int p;
+        MtpCursor(byte[] data,int start,int limit){b=data;p=start;end=Math.min(limit,data.length);}
+        int position(){return p;}
+        void need(int count){if(count<0||p+count>end)throw new IllegalArgumentException("offset "+p+", cần "+count+" byte, còn "+(end-p));}
+        int u8(){need(1);return b[p++]&255;}
+        int u16(){need(2);int v=(b[p]&255)|((b[p+1]&255)<<8);p+=2;return v;}
+        long u32(){need(4);long v=(b[p]&255L)|((b[p+1]&255L)<<8)|((b[p+2]&255L)<<16)|((b[p+3]&255L)<<24);p+=4;return v;}
+        String string(){
+            int count=u8();
+            if(count==0)return "";
+            need(count*2);
+            StringBuilder out=new StringBuilder();
+            for(int i=0;i<count;i++){
+                int ch=u16();
+                if(ch!=0)out.append((char)ch);
+            }
+            return out.toString();
+        }
+        int[] array16(){
+            long count=u32();
+            if(count>2048)throw new IllegalArgumentException("array16 count quá lớn: "+count);
+            need((int)count*2);
+            int[] a=new int[(int)count];
+            for(int i=0;i<a.length;i++)a[i]=u16();
+            return a;
+        }
+    }
+
     private static String toHex(byte[] b,int n){
         StringBuilder s=new StringBuilder();
         for(int i=0;i<n;i++){if(i>0)s.append(' ');s.append(String.format(java.util.Locale.US,"%02X",b[i]&255));}
