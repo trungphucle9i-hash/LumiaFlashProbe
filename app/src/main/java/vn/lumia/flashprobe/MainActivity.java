@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
         root.setOrientation(1);
         root.setPadding(18,18,18,18);
         TextView title = new TextView(this);
-        title.setText("Lumia Flash Probe 1.0 — MTP TRANSPORT TEST");
+        title.setText("Lumia Flash Probe 1.2 — MTP SESSION TEST");
         title.setTextSize(21);
         title.setPadding(0,0,0,12);
         root.addView(title);
@@ -43,9 +43,13 @@ public class MainActivity extends Activity {
         read.setOnClickListener(v -> readEndpointIn());
         root.addView(read);
         Button dtpt = new Button(this);
-        dtpt.setText("THỬ MTP GETDEVICEINFO");
+        dtpt.setText("THỬ MTP GETDEVICEINFO (ĐỌC)");
         dtpt.setOnClickListener(v -> startDtptHandshake());
         root.addView(dtpt);
+        Button openSession = new Button(this);
+        openSession.setText("THỬ MTP OPENSESSION");
+        openSession.setOnClickListener(v -> testMtpOpenSession());
+        root.addView(openSession);
         Button protocol = new Button(this);
         protocol.setText("Xem gói DeviceReg GetStatus (chưa gửi)");
         protocol.setOnClickListener(v -> {
@@ -213,6 +217,53 @@ public class MainActivity extends Activity {
             finally {if(claimed)add("Release Interface 0: "+c.releaseInterface(mtp));c.close();add("Đã đóng USB; không ghi flash.");}
         }).start();
     }
+    // Bounded MTP OpenSession test only; no DTPT or flash operations.
+    private void testMtpOpenSession() {
+        UsbDevice d=findLumia();
+        if(d==null || !usb.hasPermission(d)){add("Không thấy Lumia hoặc chưa cấp quyền USB.");return;}
+        if(d.getInterfaceCount()<1){add("Thiếu Interface 0.");return;}
+        UsbInterface mtp=d.getInterface(0);
+        UsbEndpoint in=null,out=null;
+        for(int i=0;i<mtp.getEndpointCount();i++){
+            UsbEndpoint e=mtp.getEndpoint(i);
+            if(e.getType()==UsbConstants.USB_ENDPOINT_XFER_BULK){
+                if(e.getDirection()==UsbConstants.USB_DIR_IN) in=e; else out=e;
+            }
+        }
+        if(in==null||out==null){add("Interface 0 thiếu Bulk IN/OUT.");return;}
+        final UsbEndpoint fi=in,fo=out;
+        add("MTP OpenSession test: SessionID=1, TransactionID=0.");
+        new Thread(() -> {
+            UsbDeviceConnection c=usb.openDevice(d);
+            if(c==null){add("openDevice thất bại.");return;}
+            boolean claimed=false;
+            try {
+                claimed=c.claimInterface(mtp,true);
+                add("CLAIM Interface 0: "+claimed);
+                if(!claimed)return;
+                byte[] cmd={16,0,0,0,1,0,2,16,0,0,0,0,1,0,0,0};
+                int w=c.bulkTransfer(fo,cmd,cmd.length,3000);
+                add("MTP OpenSession OUT="+w+"/16");
+                if(w==16){
+                    byte[] resp=new byte[64];
+                    int n=c.bulkTransfer(fi,resp,resp.length,5000);
+                    add("MTP OpenSession IN="+n+(n>0?" raw="+toHex(resp,n):""));
+                    if(n>=12){
+                        long len=(resp[0]&255L)|((resp[1]&255L)<<8)|((resp[2]&255L)<<16)|((resp[3]&255L)<<24);
+                        int type=(resp[4]&255)|((resp[5]&255)<<8);
+                        int code=(resp[6]&255)|((resp[7]&255)<<8);
+                        long tx=(resp[8]&255L)|((resp[9]&255L)<<8)|((resp[10]&255L)<<16)|((resp[11]&255L)<<24);
+                        add("OpenSession response length="+len+" type=0x"+Integer.toHexString(type)+" code=0x"+Integer.toHexString(code)+" tx="+tx);
+                        if(len==n && type==3 && code==0x2001 && tx==0)
+                            add("MTP SESSION MỞ THÀNH CÔNG. Chưa gửi lệnh khác.");
+                        else add("Có phản hồi MTP nhưng không phải OpenSession OK chuẩn.");
+                    } else add("Không nhận đủ header phản hồi MTP.");
+                } else add("Không gửi đủ OpenSession; dừng.");
+            } catch(Exception e){add("OpenSession exception: "+e.getClass().getSimpleName()+": "+e.getMessage());}
+            finally {if(claimed)add("Release Interface 0: "+c.releaseInterface(mtp));c.close();add("Đóng USB; không ghi flash.");}
+        }).start();
+    }
+
     private void parseMtpDeviceInfo(byte[] b,int n) {
         try {
             MtpCursor p=new MtpCursor(b,12,n);
