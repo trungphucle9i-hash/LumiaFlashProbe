@@ -44,3 +44,28 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  fetch-rm885-resources:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download RM-885 emergency package and Engineering SBL3
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p resources
+          curl -fL --retry 3 --retry-delay 5 \
+            "https://api.lumiadb.com/RM-885/RM-885.zip" \
+            -o resources/RM-885-emergency.zip
+          curl -fL --retry 3 --retry-delay 5 \
+            "https://api.lumiadb.com/SBL3/Engineering-SBL3-Lumia-520-620-625-720-1320.bin" \
+            -o resources/Engineering-SBL3-Lumia-520-620-625-720-1320.bin
+          file resources/*
+          unzip -t resources/RM-885-emergency.zip
+          sha256sum resources/* | tee resources/SHA256SUMS.txt
+      - name: Upload downloaded resources
+        uses: actions/upload-artifact@v4
+        with:
+          name: RM885-unlock-resources
+          path: resources/
+          if-no-files-found: error
+          retention-days: 14
