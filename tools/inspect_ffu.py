@@ -33,7 +33,7 @@ class Ffu:
         self.security_len = round_chunks(sec_size + catalog_size + hash_size, self.chunk_size)
         self.fp.seek(self.security_len)
         ih = self.fp.read(0x1c)
-        if len(ih) != 0x1c or ih[4:16] != b"ImageFlash ":
+        if len(ih) != 0x1c or ih[4:15] != b"ImageFlash ":
             raise ValueError("ImageFlash header missing")
         image_header_size = u32(ih, 0)
         manifest_size = u32(ih, 0x10)
@@ -46,7 +46,7 @@ class Ffu:
         write_count = u32(sh, 208)
         write_len = u32(sh, 212)
         validate_len = u32(sh, 220)
-        if 248 + write_len + validate_len > self.chunk_size * 8:
+        if 248 + write_len + validate_len > self.file_size:
             raise ValueError("Implausible FFU descriptor lengths")
         self.store_len = round_chunks(248 + write_len + validate_len, self.chunk_size)
         self.header_len = self.security_len + self.image_len + self.store_len
