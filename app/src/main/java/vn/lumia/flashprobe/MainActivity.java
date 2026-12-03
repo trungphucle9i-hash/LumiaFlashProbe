@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
         root.setOrientation(1);
         root.setPadding(18,18,18,18);
         TextView title = new TextView(this);
-        title.setText("Lumia Flash Probe 0.5 — DTPT / DEVICEREG");
+        title.setText("Lumia Flash Probe 1.0 — MTP TRANSPORT TEST");
         title.setTextSize(21);
         title.setPadding(0,0,0,12);
         root.addView(title);
@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
         read.setOnClickListener(v -> readEndpointIn());
         root.addView(read);
         Button dtpt = new Button(this);
-        dtpt.setText("THỬ DTPT: MTP + CLIENT");
+        dtpt.setText("THỬ MTP GETDEVICEINFO");
         dtpt.setOnClickListener(v -> startDtptHandshake());
         root.addView(dtpt);
         Button protocol = new Button(this);
@@ -165,11 +165,12 @@ public class MainActivity extends Activity {
     }
 
 
-    // Diagnostic only: inspect MTP endpoints and USB status; no DTPT/flash writes.
+    // MTP diagnostic: query GetDeviceInfo before opening a session.
+    // No DTPT, no flash writes.
     private void startDtptHandshake() {
         UsbDevice d=findLumia();
         if(d==null || !usb.hasPermission(d)){add("Không thấy Lumia hoặc chưa cấp quyền USB.");return;}
-        if(d.getInterfaceCount()<2){add("Thiếu Interface 0/1.");return;}
+        if(d.getInterfaceCount()<1){add("Thiếu Interface 0.");return;}
         UsbInterface mtp=d.getInterface(0);
         UsbEndpoint in=null,out=null;
         for(int i=0;i<mtp.getEndpointCount();i++){
@@ -180,51 +181,32 @@ public class MainActivity extends Activity {
         }
         if(in==null||out==null){add("Interface 0 thiếu Bulk IN/OUT.");return;}
         final UsbEndpoint fi=in,fo=out;
-        add("Bắt đầu chẩn đoán Interface 0 (MTP); KHÔNG gửi DTPT.");
+        add("MTP TEST: GetDeviceInfo trước OpenSession; KHÔNG gửi DTPT.");
         new Thread(() -> {
             UsbDeviceConnection c=usb.openDevice(d);
             if(c==null){add("openDevice thất bại.");return;}
             boolean claimed=false;
             try {
                 claimed=c.claimInterface(mtp,true);
-                add("CLAIM Interface 0 force=true: "+claimed);
+                add("CLAIM Interface 0: "+claimed);
                 if(!claimed)return;
-                add("MTP class/subclass/protocol="+mtp.getInterfaceClass()+"/"+mtp.getInterfaceSubclass()+"/"+mtp.getInterfaceProtocol());
-                add("Bulk IN=0x"+Integer.toHexString(fi.getAddress())+" maxPacket="+fi.getMaxPacketSize());
-                add("Bulk OUT=0x"+Integer.toHexString(fo.getAddress())+" maxPacket="+fo.getMaxPacketSize());
-                byte[] raw=c.getRawDescriptors();
-                add("Raw descriptors length="+(raw==null?0:raw.length));
-                byte[] statusIn=new byte[2],statusOut=new byte[2];
-                int si=c.controlTransfer(0x82,0,0,fi.getAddress(),statusIn,2,1000);
-                int so=c.controlTransfer(0x82,0,0,fo.getAddress(),statusOut,2,1000);
-                add("GET_STATUS IN="+si+" bytes="+toHex(statusIn,Math.max(0,si))+" OUT="+so+" bytes="+toHex(statusOut,Math.max(0,so)));
-                int ci=c.controlTransfer(0x02,1,0,fi.getAddress(),null,0,1000);
-                int co=c.controlTransfer(0x02,1,0,fo.getAddress(),null,0,1000);
-                add("CLEAR_FEATURE HALT IN="+ci+" OUT="+co);
-                byte[] cmd={16,0,0,0,1,0,2,16,0,0,0,0,1,0,0,0};
+                add("MTP Bulk IN=0x"+Integer.toHexString(fi.getAddress())+" OUT=0x"+Integer.toHexString(fo.getAddress()));
+                byte[] cmd={12,0,0,0,1,0,1,16,0,0,0,0};
                 int w=c.bulkTransfer(fo,cmd,cmd.length,2500);
-                add("MTP OpenSession OUT="+w+"/16 (SessionID=1)");
-                if(w==16){
-                    byte[] resp=new byte[64];
-                    int total=0;
-                    for(int attempt=1;attempt<=4 && total<12;attempt++){
-                        int n=c.bulkTransfer(fi,resp,total,64-total,1800);
-                        add("MTP IN read #"+attempt+" = "+n+(n>0?" byte(s): "+toHex(java.util.Arrays.copyOfRange(resp,total,total+n),n):""));
-                        if(n<=0) break;
-                        total+=n;
-                    }
-                    add("MTP response total="+total+"/12 byte header; raw="+(total>0?toHex(resp,total):"(none)"));
-                    if(total>=12){
-                        long declared=(resp[0]&255L)|((resp[1]&255L)<<8)|((resp[2]&255L)<<16)|((resp[3]&255L)<<24);
+                add("MTP GetDeviceInfo OUT="+w+"/12");
+                if(w==12){
+                    byte[] resp=new byte[512];
+                    int n=c.bulkTransfer(fi,resp,resp.length,5000);
+                    add("MTP GetDeviceInfo IN="+n+(n>0?" raw="+toHex(resp,n):""));
+                    if(n>=12){
+                        long len=(resp[0]&255L)|((resp[1]&255L)<<8)|((resp[2]&255L)<<16)|((resp[3]&255L)<<24);
                         int type=(resp[4]&255)|((resp[5]&255)<<8);
                         int code=(resp[6]&255)|((resp[7]&255)<<8);
-                        add("MTP declaredLength="+declared+" type=0x"+Integer.toHexString(type)+" code=0x"+Integer.toHexString(code));
-                    } else {
-                        add("MTP header chưa đủ; chưa thể kết luận mã phản hồi.");
-                    }
-                } else {
-                    add("OUT thất bại; không đọc response và không thử DTPT.");
-                }
+                        long tx=(resp[8]&255L)|((resp[9]&255L)<<8)|((resp[10]&255L)<<16)|((resp[11]&255L)<<24);
+                        add("MTP header length="+len+" type=0x"+Integer.toHexString(type)+" code=0x"+Integer.toHexString(code)+" tx="+tx);
+                        add("Chỉ đọc thông tin thiết bị; chưa mở session, chưa gửi DTPT.");
+                    } else add("Không đủ header MTP; cần kiểm tra USB transport.");
+                } else add("Không gửi đủ lệnh GetDeviceInfo; dừng an toàn.");
             } catch(Exception e){add("MTP diagnostic exception: "+e.getClass().getSimpleName()+": "+e.getMessage());}
             finally {if(claimed)add("Release Interface 0: "+c.releaseInterface(mtp));c.close();add("Đã đóng USB; không ghi flash.");}
         }).start();
