@@ -165,7 +165,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             UsbDevice target=null; UsbInterface intf=null; UsbEndpoint in=null,out=null;
             for (UsbDevice d : usb.getDeviceList().values()) {
-                if (d.getVendorId()!=0x05C6 || (d.getProductId()!=0x9008 && d.getProductId()!=0x900E)) continue;
+                if (d.getVendorId()!=0x05C6 || (d.getProductId()!=0x9008)) continue;
                 for(int i=0;i<d.getInterfaceCount();i++) {
                     UsbInterface x=d.getInterface(i); UsbEndpoint ei=null,eo=null;
                     for(int j=0;j<x.getEndpointCount();j++) {
@@ -205,7 +205,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             UsbDevice target=null; UsbInterface intf=null; UsbEndpoint in=null,out=null;
             for (UsbDevice d : usb.getDeviceList().values()) {
-                if (d.getVendorId()!=0x05C6 || (d.getProductId()!=0x9008 && d.getProductId()!=0x900E)) continue;
+                if (d.getVendorId()!=0x05C6 || (d.getProductId()!=0x9008)) continue;
                 for(int i=0;i<d.getInterfaceCount();i++) {
                     UsbInterface x=d.getInterface(i); UsbEndpoint ei=null,eo=null;
                     for(int j=0;j<x.getEndpointCount();j++) {
