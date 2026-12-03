@@ -187,7 +187,9 @@ def qualcomm_rkh(binary):
             f"header={header} image_offset={image_offset} image_address=0x{image_address:x} "
             f"signature_address=0x{signature_address:x} signature_size={signature_size} "
             f"certificates_address=0x{certificates_address:x} certificates_size={certificates_size} "
-            f"sig_off={sig_off} cert_off={cert_off}"
+            f"sig_off={sig_off} cert_off={cert_off} "
+            f"head256={binary[:256].hex()} "
+            f"marker_offsets={[i for i in range(len(binary)) if binary.startswith(marker, i)][:32]}"
         )
     certs=[]; last=0
     for i in range(max(0,len(binary)-6)):
