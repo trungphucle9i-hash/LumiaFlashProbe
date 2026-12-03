@@ -120,6 +120,7 @@ public class MainActivity extends Activity {
                ep.getType()==UsbConstants.USB_ENDPOINT_XFER_BULK) in=ep;
         }
         if(in==null){add("DỪNG: không tìm thấy endpoint Bulk IN 0x84 trên Interface 1.");return;}
+        final UsbEndpoint endpointIn = in;
         add("Đọc endpoint IN 0x84; timeout "+READ_TIMEOUT_MS+" ms. Không có lệnh OUT.");
         new Thread(() -> {
             UsbDeviceConnection c=usb.openDevice(target);
@@ -129,7 +130,7 @@ public class MainActivity extends Activity {
                 claimed=c.claimInterface(intf,false);
                 if(!claimed){add("CLAIM thất bại; không đọc.");return;}
                 byte[] buffer=new byte[64];
-                int n=c.bulkTransfer(in,buffer,buffer.length,READ_TIMEOUT_MS);
+                int n=c.bulkTransfer(endpointIn,buffer,buffer.length,READ_TIMEOUT_MS);
                 if(n<0) add("Không nhận dữ liệu trong thời gian chờ (bulkTransfer="+n+").");
                 else {
                     StringBuilder hex=new StringBuilder();
