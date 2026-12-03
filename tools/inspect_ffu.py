@@ -181,7 +181,14 @@ def qualcomm_rkh(binary):
     sig_off=signature_address-image_address+image_offset
     cert_off=certificates_address-image_address+image_offset
     if sig_off<0 or cert_off<0 or sig_off+signature_size>len(binary) or cert_off+certificates_size>len(binary):
-        raise ValueError("Qualcomm signature/certificate offsets outside image")
+        raise ValueError(
+            "Qualcomm signature/certificate offsets outside image: "
+            f"len={len(binary)} marker_off={marker_off if marker_off >= 0 else -1} "
+            f"header={header} image_offset={image_offset} image_address=0x{image_address:x} "
+            f"signature_address=0x{signature_address:x} signature_size={signature_size} "
+            f"certificates_address=0x{certificates_address:x} certificates_size={certificates_size} "
+            f"sig_off={sig_off} cert_off={cert_off}"
+        )
     certs=[]; last=0
     for i in range(max(0,len(binary)-6)):
         if u16(binary,i)==0x8230:
