@@ -201,10 +201,10 @@ public class MainActivity extends Activity {
                 int ci=c.controlTransfer(0x02,1,0,fi.getAddress(),null,0,1000);
                 int co=c.controlTransfer(0x02,1,0,fo.getAddress(),null,0,1000);
                 add("CLEAR_FEATURE HALT IN="+ci+" OUT="+co);
-                byte[] cmd={12,0,0,0,1,0,2,16,0,0,0,0};
+                byte[] cmd={16,0,0,0,1,0,2,16,0,0,0,0,1,0,0,0};
                 int w=c.bulkTransfer(fo,cmd,cmd.length,2500);
-                add("MTP OpenSession OUT="+w+"/12");
-                if(w==12){
+                add("MTP OpenSession OUT="+w+"/16 (SessionID=1)");
+                if(w==16){
                     byte[] resp=new byte[64];
                     int n=c.bulkTransfer(fi,resp,resp.length,2500);
                     add("MTP response length="+n+(n>0?" data="+toHex(resp,n):""));
