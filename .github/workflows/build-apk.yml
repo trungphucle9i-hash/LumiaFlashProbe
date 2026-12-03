@@ -85,6 +85,11 @@ jobs:
         with:
           name: RM885-unlock-resources
           path: resources
+      - name: Restore cached Vietnamese RM-885 FFU
+        uses: actions/cache@v4
+        with:
+          path: firmware/RM885_Vietnam_059S360.ffu
+          key: rm885-vietnam-059s360-ffu-v1
       - name: Download Vietnamese RM-885 stock FFU (resumable multi-connection)
         shell: bash
         run: |
