@@ -75,8 +75,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+      - name: Download source archive
+        run: |
+          mkdir source
+          curl -fL --retry 3 https://codeload.github.com/trungphucle9i-hash/LumiaFlashProbe/tar.gz/refs/heads/main | tar -xz --strip-components=1 -C source
+          cp -a source/. .
       - name: Download RM-885 resources artifact
         uses: actions/download-artifact@v4
         with:
