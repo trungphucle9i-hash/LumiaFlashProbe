@@ -73,7 +73,7 @@ jobs:
   inspect-rm885-ffu:
     needs: fetch-rm885-resources
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Download source archive
         run: |
@@ -85,14 +85,19 @@ jobs:
         with:
           name: RM885-unlock-resources
           path: resources
-      - name: Download Vietnamese RM-885 stock FFU
+      - name: Download Vietnamese RM-885 stock FFU (resumable multi-connection)
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p firmware resources/emergency
-          curl -fL --retry 3 --retry-delay 10 \
-            "https://api.lumiadb.com/RM-885/RM885_3058.50000.1425.0001_RETAIL_apac_vietnam_205_01_443744_prd_signed.ffu" \
-            -o firmware/RM885_Vietnam_059S360.ffu
+          URL="https://api.lumiadb.com/RM-885/RM885_3058.50000.1425.0001_RETAIL_apac_vietnam_205_01_443744_prd_signed.ffu"
+          sudo apt-get update
+          sudo apt-get install -y aria2
+          aria2c --continue=true --max-tries=10 --retry-wait=15 --timeout=90 \
+            --connect-timeout=30 --split=8 --max-connection-per-server=8 \
+            --min-split-size=8M --file-allocation=none --summary-interval=30 \
+            --console-log-level=notice --dir=firmware --out=RM885_Vietnam_059S360.ffu "$URL"
+          test -s firmware/RM885_Vietnam_059S360.ffu
           unzip -q resources/RM-885-emergency.zip -d resources/emergency
           sha256sum firmware/RM885_Vietnam_059S360.ffu
       - name: Inspect FFU, GPT, SBL1 root hash and SBL3 fit
