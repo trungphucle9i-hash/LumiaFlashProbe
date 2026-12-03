@@ -38,6 +38,10 @@ public class MainActivity extends Activity {
         edl.setText("ĐỌC THÔNG TIN QUALCOMM / RRKH (CHỈ ĐỌC)");
         edl.setOnClickListener(v -> readQualcommRkh());
         root.addView(edl);
+        Button boot = new Button(this);
+        boot.setText("NẠP EMERGENCY LOADER RM-885 (DLOAD)");
+        boot.setOnClickListener(v -> bootRm885EmergencyLoader());
+        root.addView(boot);
         Button scan = new Button(this);
         scan.setText("Quét thiết bị USB");
         scan.setOnClickListener(v -> scan());
@@ -149,6 +153,46 @@ public class MainActivity extends Activity {
         return Arrays.copyOf(buf,n);
     }
 
+    // RM-885 emergency programmer stage: upload signed FAST8930 image to RAM, then jump.
+    // This boots the RAM programmer only; it does not write eMMC or unlock partitions.
+    private void bootRm885EmergencyLoader() {
+        new Thread(() -> {
+            UsbDevice target=null; UsbInterface intf=null; UsbEndpoint in=null,out=null;
+            for (UsbDevice d : usb.getDeviceList().values()) {
+                if (d.getVendorId()!=0x05C6 || (d.getProductId()!=0x9008 && d.getProductId()!=0x900E)) continue;
+                for(int i=0;i<d.getInterfaceCount();i++) {
+                    UsbInterface x=d.getInterface(i); UsbEndpoint ei=null,eo=null;
+                    for(int j=0;j<x.getEndpointCount();j++) {
+                        UsbEndpoint e=x.getEndpoint(j);
+                        if(e.getType()==UsbConstants.USB_ENDPOINT_XFER_BULK) {
+                            if(e.getDirection()==UsbConstants.USB_DIR_IN) ei=e; else eo=e;
+                        }
+                    }
+                    if(ei!=null && eo!=null) { target=d; intf=x; in=ei; out=eo; break; }
+                }
+                if(target!=null) break;
+            }
+            if(target==null) { add("Không thấy Qualcomm DLOAD 05C6:9008/900E. Đưa Lumia vào emergency/flash mode rồi thử lại."); return; }
+            if(!usb.hasPermission(target)) { add("Chưa cấp quyền USB Qualcomm. Bấm Quét USB, cấp quyền, rồi chạy lại."); return; }
+            UsbDeviceConnection connection=usb.openDevice(target);
+            if(connection==null) { add("Không mở được Qualcomm USB."); return; }
+            final UsbInterface iface=intf;
+            try {
+                if(!connection.claimInterface(iface,true)) { add("Không claim được Qualcomm interface."); return; }
+                EmergencyHexImage image;
+                try(java.io.InputStream stream=getAssets().open("FAST8930_RM885.hex")) { image=EmergencyHexImage.parse(stream); }
+                add("FAST8930 RM-885: "+image.data.length+" byte; RAM=0x"+Long.toHexString(image.baseAddress)+", entry=0x"+Long.toHexString(image.entryAddress));
+                QualcommArmprgTransport transport=new QualcommArmprgTransport(connection,in,out);
+                add("DLOAD ping..."); transport.dloadPing();
+                add("ACK. Đang nạp emergency loader vào RAM...");
+                transport.dloadUploadToMemory(image.baseAddress,image.data);
+                add("Nạp RAM xong. Đang nhảy vào entry point...");
+                transport.dloadStartBootloader(image.entryAddress);
+                add("Đã gửi lệnh start. Chưa ghi eMMC, chưa unlock.");
+            } catch(Exception e) { add("NẠP LOADER LỖI: "+e.getClass().getSimpleName()+": "+e.getMessage()); }
+            finally { try { connection.releaseInterface(iface); } catch(Exception ignored) {} connection.close(); }
+        }).start();
+    }
     // Lumia Spec-A Qualcomm legacy DLOAD path (not Sahara/Firehose).
     // This read-only method uses the same framed DLOAD transport as the ARMPRG path.
     private void readQualcommRkh() {
