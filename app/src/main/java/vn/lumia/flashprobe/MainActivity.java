@@ -140,6 +140,7 @@ public class MainActivity extends Activity {
                 if (n==0 || n>response.length-17) { add("Độ dài RRKH không hợp lệ: "+n); return; }
                 byte[] hash=Arrays.copyOfRange(response,17,17+n);
                 add("RRKH ("+n+" byte): "+toHex(hash,n));
+                reportRm885LoaderMatch(hash);
                 add("Chỉ đọc RRKH. Không ghi flash, không đổi bootloader.");
             } catch(Exception e) { add("Flash App: "+e.getClass().getSimpleName()+": "+e.getMessage()); }
             finally { if(claimed) c.releaseInterface(iface); c.close(); }
@@ -230,6 +231,7 @@ public class MainActivity extends Activity {
                 byte[] response=readDloadResponse(connection,in);
                 byte[] rrkh=QualcommSpecAProtocol.parseDloadRrkh(response);
                 add("Qualcomm DLOAD RRKH: "+toHex(rrkh,rrkh.length));
+                reportRm885LoaderMatch(rrkh);
                 add("Đã dùng giao thức DLOAD Spec-A, không phải Sahara/Firehose.");
             } catch(Exception e) { add("DLOAD: "+e.getClass().getSimpleName()+": "+e.getMessage()); }
             finally { connection.releaseInterface(iface); connection.close(); }
@@ -582,4 +584,26 @@ public class MainActivity extends Activity {
             }
         }
     };
+
+    // Root certificate hash extracted from the RM-885 FAST8930 emergency HEX package.
+    // A match only validates loader compatibility; it does not unlock or flash the phone.
+    private static final String RM885_LOADER_ROOT_SHA256 =
+        "26323c81cfbfd503f6c530f0ea1c2e7a34039581a56274f9fcc73e1b9e272887";
+
+    private void reportRm885LoaderMatch(byte[] rrkh) {
+        if (rrkh == null || rrkh.length != 32) {
+            add("KHÔNG THỂ ĐỐI CHIẾU: RRKH không đủ 32 byte.");
+            return;
+        }
+        String actual = toHex(rrkh, rrkh.length).replace(" ", "").toLowerCase(java.util.Locale.US);
+        if (RM885_LOADER_ROOT_SHA256.equals(actual)) {
+            add("KHỚP ROOT HASH: FAST8930 RM-885 có chuỗi chứng thư cùng Root Key Hash với máy.");
+            add("Kết quả chỉ xác nhận chữ ký loader phù hợp; chưa chứng minh quy trình mở khóa RM-885.");
+        } else {
+            add("KHÔNG KHỚP ROOT HASH: tuyệt đối không nạp loader RM-885 này vào máy.");
+            add("Root hash loader: " + RM885_LOADER_ROOT_SHA256);
+            add("Root hash máy: " + actual);
+        }
+    }
+
 }
