@@ -14,6 +14,7 @@ public class MainActivity extends Activity {
     private static final int NOKIA_VID = 0x0421;
     private static final int LUMIA_PID = 0x0661;
     private static final int READ_TIMEOUT_MS = 1200;
+    private volatile boolean rm885LoaderVerified = false;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -157,6 +158,10 @@ public class MainActivity extends Activity {
     // RM-885 emergency programmer stage: upload signed FAST8930 image to RAM, then jump.
     // This boots the RAM programmer only; it does not write eMMC or unlock partitions.
     private void bootRm885EmergencyLoader() {
+        if (!rm885LoaderVerified) {
+            add("DỪNG: phải đọc RRKH và xác nhận khớp loader RM-885 trước. Chưa gửi lệnh nạp.");
+            return;
+        }
         new Thread(() -> {
             UsbDevice target=null; UsbInterface intf=null; UsbEndpoint in=null,out=null;
             for (UsbDevice d : usb.getDeviceList().values()) {
@@ -591,6 +596,7 @@ public class MainActivity extends Activity {
         "26323c81cfbfd503f6c530f0ea1c2e7a34039581a56274f9fcc73e1b9e272887";
 
     private void reportRm885LoaderMatch(byte[] rrkh) {
+        rm885LoaderVerified = false;
         if (rrkh == null || rrkh.length != 32) {
             add("KHÔNG THỂ ĐỐI CHIẾU: RRKH không đủ 32 byte.");
             return;
@@ -598,6 +604,7 @@ public class MainActivity extends Activity {
         String actual = toHex(rrkh, rrkh.length).replace(" ", "").toLowerCase(java.util.Locale.US);
         if (RM885_LOADER_ROOT_SHA256.equals(actual)) {
             add("KHỚP ROOT HASH: FAST8930 RM-885 có chuỗi chứng thư cùng Root Key Hash với máy.");
+            rm885LoaderVerified = true;
             add("Kết quả chỉ xác nhận chữ ký loader phù hợp; chưa chứng minh quy trình mở khóa RM-885.");
         } else {
             add("KHÔNG KHỚP ROOT HASH: tuyệt đối không nạp loader RM-885 này vào máy.");
