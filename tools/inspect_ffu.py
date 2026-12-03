@@ -157,11 +157,15 @@ def qualcomm_rkh(binary):
     off=0
     if binary[:4]==b"\x7fELF":
         raise ValueError("ELF loader not handled by this FFU preflight")
-    if masked_find(binary,long_pat,long_mask)>=0:
-        header=off+20
+    # SBL1 uses the Qualcomm 8-byte codeword/magic followed by an
+    # image-type field; do not mask-match the image-type bytes as 0xFF.
+    # The MBN header-size field is at codeword offset + 0x14.
+    marker = bytes([0xD1,0xDC,0x4B,0x84,0x34,0x10,0xD7,0x73])
+    marker_off = binary.find(marker)
+    if marker_off >= 0:
+        header=marker_off+0x14
         image_offset=u32(binary,header)
-        if image_offset: pass
-        else: image_offset=off+0x50
+        if image_offset == 0: image_offset=marker_off+0x50
     else:
         header=off+8
         image_offset=u32(binary,header)
