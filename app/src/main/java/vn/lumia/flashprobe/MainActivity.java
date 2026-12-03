@@ -30,6 +30,10 @@ public class MainActivity extends Activity {
         note.setText("DTPT/PPP decoder + DeviceReg GetStatus codec đã tích hợp. Hiện chưa khởi tạo DTPT trên WP8.1; không gửi lệnh USB/TCP, không ghi flash, không mở khóa.");
         note.setPadding(0,0,0,12);
         root.addView(note);
+        Button edl = new Button(this);
+        edl.setText("ĐỌC THÔNG TIN QUALCOMM / RRKH (CHỈ ĐỌC)");
+        edl.setOnClickListener(v -> readQualcommRkh());
+        root.addView(edl);
         Button scan = new Button(this);
         scan.setText("Quét thiết bị USB");
         scan.setOnClickListener(v -> scan());
@@ -67,6 +71,77 @@ public class MainActivity extends Activity {
         root.addView(sv,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         scan();
+    }
+
+    // Read-only Qualcomm Sahara probe. No programmer upload or flash writes.
+    private void readQualcommRkh() {
+        new Thread(() -> {
+            UsbDevice target=null; UsbInterface intf=null; UsbEndpoint in=null,out=null;
+            try {
+                for (UsbDevice d : usb.getDeviceList().values()) {
+                    if (d.getVendorId()!=0x05C6 || (d.getProductId()!=0x9008 && d.getProductId()!=0x900E)) continue;
+                    for(int i=0;i<d.getInterfaceCount();i++) {
+                        UsbInterface x=d.getInterface(i); UsbEndpoint ei=null,eo=null;
+                        for(int j=0;j<x.getEndpointCount();j++) {
+                            UsbEndpoint e=x.getEndpoint(j);
+                            if(e.getType()==UsbConstants.USB_ENDPOINT_XFER_BULK) {
+                                if(e.getDirection()==UsbConstants.USB_DIR_IN) ei=e; else eo=e;
+                            }
+                        }
+                        if(ei!=null && eo!=null) { target=d; intf=x; in=ei; out=eo; break; }
+                    }
+                    if(target!=null) break;
+                }
+                if(target==null) { add("Chưa thấy Qualcomm 05C6:9008/900E. Lumia có thể vẫn ở MTP; không gửi lệnh lên MTP."); return; }
+                if(!usb.hasPermission(target)) { add("Chưa cấp quyền USB cho Qualcomm. Quét thiết bị rồi cấp quyền."); return; }
+                UsbDeviceConnection c=usb.openDevice(target);
+                if(c==null) { add("Không mở được Qualcomm USB."); return; }
+                try {
+                    if(!c.claimInterface(intf,true)) { add("Không claim được giao diện Qualcomm."); return; }
+                    add("Qualcomm EDL đã nhận: 05C6:"+String.format("%04X",target.getProductId()));
+                    byte[] helloReq={1,0,0,0};
+                    if(c.bulkTransfer(out,helloReq,4,1500)!=4) { add("Sahara HelloRequest thất bại."); return; }
+                    byte[] hello=readBulkExact(c,in,48,2500);
+                    if(hello==null || le32(hello,0)!=1 || le32(hello,4)<48) { add("Không có Sahara Hello hợp lệ; dừng."); return; }
+                    add("Sahara protocol="+le32(hello,8)+" mode="+le32(hello,20));
+                    byte[] response=new byte[48];
+                    put32(response,0,2); put32(response,4,48); put32(response,8,2);
+                    put32(response,12,1); put32(response,16,0); put32(response,20,3);
+                    if(c.bulkTransfer(out,response,48,1500)!=48) { add("HelloResponse thất bại."); return; }
+                    byte[] ready=readBulkExact(c,in,8,2500);
+                    if(ready==null || le32(ready,0)!=11) { add("Không nhận CommandReady (0x0B); dừng."); return; }
+                    byte[] req=new byte[12]; put32(req,0,13); put32(req,4,12); put32(req,8,3);
+                    if(c.bulkTransfer(out,req,12,1500)!=12) { add("ExecuteRequest thất bại."); return; }
+                    byte[] resp=readBulkExact(c,in,16,2500);
+                    if(resp==null || le32(resp,0)!=14) { add("Không nhận ExecuteResponse; dừng."); return; }
+                    long n=le32(resp,12);
+                    if(n<32 || n>4096 || n%32!=0) { add("RRKH length bất thường: "+n); return; }
+                    byte[] data=new byte[12]; put32(data,0,15); put32(data,4,12); put32(data,8,3);
+                    if(c.bulkTransfer(out,data,12,1500)!=12) { add("ExecuteData thất bại."); return; }
+                    byte[] hashes=readBulkExact(c,in,(int)n,3000);
+                    if(hashes==null) { add("Đọc RRKH không đủ dữ liệu."); return; }
+                    add("Đọc được "+(n/32)+" RRKH:");
+                    for(int p=0;p<hashes.length;p+=32) add(toHex(Arrays.copyOfRange(hashes,p,p+32),32));
+                    add("Chỉ đọc RRKH. Chưa nạp programmer, chưa ghi flash, chưa mở khóa.");
+                } finally { c.releaseInterface(intf); c.close(); }
+            } catch(Exception e) { add("Sahara: "+e.getClass().getSimpleName()+": "+e.getMessage()); }
+        }).start();
+    }
+    private static byte[] readBulkExact(UsbDeviceConnection c,UsbEndpoint ep,int wanted,int timeout) {
+        byte[] result=new byte[wanted]; int pos=0;
+        while(pos<wanted) {
+            byte[] chunk=new byte[Math.min(4096,wanted-pos)];
+            int n=c.bulkTransfer(ep,chunk,chunk.length,timeout);
+            if(n<=0) return null;
+            System.arraycopy(chunk,0,result,pos,n); pos+=n;
+        }
+        return result;
+    }
+    private static long le32(byte[] b,int p) {
+        return (b[p]&255L)|((b[p+1]&255L)<<8)|((b[p+2]&255L)<<16)|((b[p+3]&255L)<<24);
+    }
+    private static void put32(byte[] b,int p,long v) {
+        b[p]=(byte)v; b[p+1]=(byte)(v>>>8); b[p+2]=(byte)(v>>>16); b[p+3]=(byte)(v>>>24);
     }
 
     private void add(String s) {
