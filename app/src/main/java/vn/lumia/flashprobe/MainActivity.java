@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
         root.setOrientation(1);
         root.setPadding(18,18,18,18);
         TextView title = new TextView(this);
-        title.setText("Lumia Flash Probe 1.2 — MTP SESSION TEST");
+        title.setText("Lumia Flash Probe 1.3 — MTP STORAGE TEST");
         title.setTextSize(21);
         title.setPadding(0,0,0,12);
         root.addView(title);
@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
         dtpt.setOnClickListener(v -> startDtptHandshake());
         root.addView(dtpt);
         Button openSession = new Button(this);
-        openSession.setText("THỬ MTP OPENSESSION");
+        openSession.setText("CHẠY KIỂM TRA MTP LIÊN TIẾP (STORAGE)");
         openSession.setOnClickListener(v -> testMtpOpenSession());
         root.addView(openSession);
         Button protocol = new Button(this);
@@ -232,7 +232,7 @@ public class MainActivity extends Activity {
         }
         if(in==null||out==null){add("Interface 0 thiếu Bulk IN/OUT.");return;}
         final UsbEndpoint fi=in,fo=out;
-        add("MTP OpenSession test: SessionID=1, TransactionID=0.");
+        add("MTP Storage test: OpenSession -> GetStorageIDs -> CloseSession.");
         new Thread(() -> {
             UsbDeviceConnection c=usb.openDevice(d);
             if(c==null){add("openDevice thất bại.");return;}
@@ -241,28 +241,55 @@ public class MainActivity extends Activity {
                 claimed=c.claimInterface(mtp,true);
                 add("CLAIM Interface 0: "+claimed);
                 if(!claimed)return;
-                byte[] cmd={16,0,0,0,1,0,2,16,0,0,0,0,1,0,0,0};
-                int w=c.bulkTransfer(fo,cmd,cmd.length,3000);
-                add("MTP OpenSession OUT="+w+"/16");
+                boolean session=false;
+                byte[] open={16,0,0,0,1,0,2,16,0,0,0,0,1,0,0,0};
+                int w=c.bulkTransfer(fo,open,open.length,3000);
+                add("OpenSession OUT="+w+"/16");
                 if(w==16){
-                    byte[] resp=new byte[64];
-                    int n=c.bulkTransfer(fi,resp,resp.length,5000);
-                    add("MTP OpenSession IN="+n+(n>0?" raw="+toHex(resp,n):""));
-                    if(n>=12){
-                        long len=(resp[0]&255L)|((resp[1]&255L)<<8)|((resp[2]&255L)<<16)|((resp[3]&255L)<<24);
-                        int type=(resp[4]&255)|((resp[5]&255)<<8);
-                        int code=(resp[6]&255)|((resp[7]&255)<<8);
-                        long tx=(resp[8]&255L)|((resp[9]&255L)<<8)|((resp[10]&255L)<<16)|((resp[11]&255L)<<24);
-                        add("OpenSession response length="+len+" type=0x"+Integer.toHexString(type)+" code=0x"+Integer.toHexString(code)+" tx="+tx);
-                        if(len==n && type==3 && code==0x2001 && tx==0)
-                            add("MTP SESSION MỞ THÀNH CÔNG. Chưa gửi lệnh khác.");
-                        else add("Có phản hồi MTP nhưng không phải OpenSession OK chuẩn.");
-                    } else add("Không nhận đủ header phản hồi MTP.");
-                } else add("Không gửi đủ OpenSession; dừng.");
+                    byte[] resp=new byte[512]; int n=c.bulkTransfer(fi,resp,resp.length,5000);
+                    add("OpenSession IN="+n+(n>0?" raw="+toHex(resp,n):""));
+                    if(n>=12 && u32(resp,0)==n && u16(resp,4)==3 && u16(resp,6)==0x2001 && u32(resp,8)==0){
+                        session=true; add("MTP SESSION OK.");
+                    } else add("OpenSession chưa được xác nhận; dừng lệnh tiếp theo.");
+                }
+                if(session){
+                    byte[] getIds={12,0,0,0,1,0,4,16,1,0,0,0};
+                    int sw=c.bulkTransfer(fo,getIds,getIds.length,3000);
+                    add("GetStorageIDs OUT="+sw+"/12");
+                    if(sw==12){
+                        byte[] data=new byte[512]; int dn=c.bulkTransfer(fi,data,data.length,5000);
+                        add("GetStorageIDs DATA IN="+dn+(dn>0?" raw="+toHex(data,dn):""));
+                        if(dn>=16 && u32(data,0)==dn && u16(data,4)==2 && u16(data,6)==0x1004 && u32(data,8)==1){
+                            long count=u32(data,12);
+                            if(count<=32 && 16+count*4<=dn){
+                                add("Số vùng lưu trữ="+count);
+                                for(int k=0;k<count;k++) add("StorageID["+k+"]=0x"+Long.toHexString(u32(data,16+k*4)));
+                            } else add("StorageIDs count không hợp lệ hoặc gói chưa đủ.");
+                        } else add("Data container không khớp GetStorageIDs.");
+                        byte[] ack=new byte[64]; int an=c.bulkTransfer(fi,ack,ack.length,5000);
+                        add("GetStorageIDs RESPONSE IN="+an+(an>0?" raw="+toHex(ack,an):""));
+                        if(an>=12 && u32(ack,0)==an && u16(ack,4)==3 && u16(ack,6)==0x2001 && u32(ack,8)==1)
+                            add("GetStorageIDs: OK.");
+                        else add("GetStorageIDs chưa xác nhận OK.");
+                    } else add("Không gửi đủ GetStorageIDs.");
+                    byte[] close={12,0,0,0,1,0,3,16,2,0,0,0};
+                    int cw=c.bulkTransfer(fo,close,close.length,3000);
+                    add("CloseSession OUT="+cw+"/12");
+                    if(cw==12){
+                        byte[] cr=new byte[64]; int cn=c.bulkTransfer(fi,cr,cr.length,5000);
+                        add("CloseSession IN="+cn+(cn>0?" raw="+toHex(cr,cn):""));
+                        if(cn>=12 && u32(cr,0)==cn && u16(cr,4)==3 && u16(cr,6)==0x2001 && u32(cr,8)==2)
+                            add("ĐÓNG SESSION OK.");
+                        else add("Chưa xác nhận phản hồi CloseSession.");
+                    }
+                }
             } catch(Exception e){add("OpenSession exception: "+e.getClass().getSimpleName()+": "+e.getMessage());}
             finally {if(claimed)add("Release Interface 0: "+c.releaseInterface(mtp));c.close();add("Đóng USB; không ghi flash.");}
         }).start();
     }
+
+    private static long u32(byte[] b,int p){return (b[p]&255L)|((b[p+1]&255L)<<8)|((b[p+2]&255L)<<16)|((b[p+3]&255L)<<24);}
+    private static int u16(byte[] b,int p){return (b[p]&255)|((b[p+1]&255)<<8);}
 
     private void parseMtpDeviceInfo(byte[] b,int n) {
         try {
