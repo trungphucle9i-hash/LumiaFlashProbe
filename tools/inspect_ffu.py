@@ -181,6 +181,13 @@ def qualcomm_rkh(binary):
     sig_off=signature_address-image_address+image_offset
     cert_off=certificates_address-image_address+image_offset
     if sig_off<0 or cert_off<0 or sig_off+signature_size>len(binary) or cert_off+certificates_size>len(binary):
+        marker_offsets=[]
+        scan_from=0
+        while len(marker_offsets)<32:
+            hit=binary.find(marker,scan_from)
+            if hit<0: break
+            marker_offsets.append(hit)
+            scan_from=hit+1
         raise ValueError(
             "Qualcomm signature/certificate offsets outside image: "
             f"len={len(binary)} marker_off={marker_off if marker_off >= 0 else -1} "
@@ -189,7 +196,7 @@ def qualcomm_rkh(binary):
             f"certificates_address=0x{certificates_address:x} certificates_size={certificates_size} "
             f"sig_off={sig_off} cert_off={cert_off} "
             f"head256={binary[:256].hex()} "
-            f"marker_offsets={[i for i in range(len(binary)) if binary.startswith(marker, i)][:32]}"
+            f"marker_offsets={marker_offsets}"
         )
     certs=[]; last=0
     for i in range(max(0,len(binary)-6)):
