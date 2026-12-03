@@ -206,12 +206,21 @@ public class MainActivity extends Activity {
                 add("MTP OpenSession OUT="+w+"/16 (SessionID=1)");
                 if(w==16){
                     byte[] resp=new byte[64];
-                    int n=c.bulkTransfer(fi,resp,resp.length,2500);
-                    add("MTP response length="+n+(n>0?" data="+toHex(resp,n):""));
-                    if(n>=12){
+                    int total=0;
+                    for(int attempt=1;attempt<=4 && total<12;attempt++){
+                        int n=c.bulkTransfer(fi,resp,total,64-total,1800);
+                        add("MTP IN read #"+attempt+" = "+n+(n>0?" byte(s): "+toHex(java.util.Arrays.copyOfRange(resp,total,total+n),n):""));
+                        if(n<=0) break;
+                        total+=n;
+                    }
+                    add("MTP response total="+total+"/12 byte header; raw="+(total>0?toHex(resp,total):"(none)"));
+                    if(total>=12){
+                        long declared=(resp[0]&255L)|((resp[1]&255L)<<8)|((resp[2]&255L)<<16)|((resp[3]&255L)<<24);
                         int type=(resp[4]&255)|((resp[5]&255)<<8);
                         int code=(resp[6]&255)|((resp[7]&255)<<8);
-                        add("MTP type=0x"+Integer.toHexString(type)+" code=0x"+Integer.toHexString(code));
+                        add("MTP declaredLength="+declared+" type=0x"+Integer.toHexString(type)+" code=0x"+Integer.toHexString(code));
+                    } else {
+                        add("MTP header chưa đủ; chưa thể kết luận mã phản hồi.");
                     }
                 } else {
                     add("OUT thất bại; không đọc response và không thử DTPT.");
