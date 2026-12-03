@@ -222,7 +222,26 @@ def main():
             if required not in by: raise ValueError("Required GPT partition missing: "+required)
         sbl1=by["SBL1"]
         sbl1_bin=f.sectors(sbl1["first_sector"],sbl1["sectors"])
-        sbl1_info=qualcomm_rkh(sbl1_bin)
+        try:
+            sbl1_info=qualcomm_rkh(sbl1_bin)
+        except ValueError as exc:
+            marker=bytes([0xD1,0xDC,0x4B,0x84,0x34,0x10,0xD7,0x73])
+            partition_scan=[]
+            for part in parts:
+                data=f.sectors(part["first_sector"],part["sectors"])
+                hits=[i for i in range(len(data)) if data.startswith(marker,i)][:16]
+                if hits:
+                    partition_scan.append({
+                        "name":part["name"],"first_sector":part["first_sector"],
+                        "sectors":part["sectors"],"marker_offsets":hits,
+                        "marker_samples":[data[i:i+64].hex() for i in hits[:4]]
+                    })
+            print(json.dumps({
+                "ffu":os.path.basename(args.ffu),"platform_id":f.platform,
+                "sbl1_partition":sbl1,"sbl1_head_4k":sbl1_bin[:4096].hex(),
+                "partition_marker_scan":partition_scan,"sbl1_parse_error":str(exc)
+            },indent=2))
+            return
         loader=qualcomm_rkh(intel_hex_bytes(args.loader))
         prg=qualcomm_rkh(intel_hex_bytes(args.prg))
         sbl3_size=os.path.getsize(args.sbl3)
