@@ -147,7 +147,7 @@ def intel_hex_bytes(path):
     if not eof: raise ValueError("Intel HEX EOF record missing")
     return bytes(out)
 
-def qualcomm_rkh(binary):
+def qualcomm_rkh(binary, start_offset=0):
     long_pat=bytes([0xD1,0xDC,0x4B,0x84,0x34,0x10,0xD7,0x73]+[0xFF]*12)
     long_mask=bytes([0]*8+[0xFF]*4+[0]*8) # 0xFF means wildcard in WPinternals FindPattern
     def masked_find(buf,pat,mask):
@@ -161,7 +161,7 @@ def qualcomm_rkh(binary):
     # image-type field; do not mask-match the image-type bytes as 0xFF.
     # The MBN header-size field is at codeword offset + 0x14.
     marker = bytes([0xD1,0xDC,0x4B,0x84,0x34,0x10,0xD7,0x73])
-    marker_off = binary.find(marker)
+    marker_off = binary.find(marker, start_offset)
     if marker_off >= 0:
         header=marker_off+0x14
         image_offset=u32(binary,header)
@@ -230,7 +230,7 @@ def main():
         sbl1=by["SBL1"]
         sbl1_bin=f.sectors(sbl1["first_sector"],sbl1["sectors"])
         try:
-            sbl1_info=qualcomm_rkh(sbl1_bin)
+            sbl1_info=qualcomm_rkh(sbl1_bin, 0x2800)
         except ValueError as exc:
             marker=bytes([0xD1,0xDC,0x4B,0x84,0x34,0x10,0xD7,0x73])
             partition_scan=[]
