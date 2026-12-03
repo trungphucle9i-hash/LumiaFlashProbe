@@ -35,6 +35,13 @@ jobs:
           curl -L --fail --retry 3 https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
           echo "/tmp/gradle-8.9/bin" >> "$GITHUB_PATH"
+      - name: Add signed RM-885 emergency loader asset
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 --retry-delay 5 "https://api.lumiadb.com/RM-885/RM-885.zip" -o /tmp/rm885-emergency.zip
+          unzip -p /tmp/rm885-emergency.zip FAST8930_RM885.hex > app/src/main/assets/FAST8930_RM885.hex
+          test -s app/src/main/assets/FAST8930_RM885.hex
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Upload APK
