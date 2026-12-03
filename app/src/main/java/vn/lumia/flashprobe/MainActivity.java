@@ -22,12 +22,12 @@ public class MainActivity extends Activity {
         root.setOrientation(1);
         root.setPadding(18,18,18,18);
         TextView title = new TextView(this);
-        title.setText("Lumia Flash Probe 0.4 — CHỈ ĐỌC");
+        title.setText("Lumia Flash Probe 0.5 — DTPT / DEVICEREG");
         title.setTextSize(21);
         title.setPadding(0,0,0,12);
         root.addView(title);
         TextView note = new TextView(this);
-        note.setText("Chỉ đọc endpoint IN 0x84 tối đa 1200 ms. Không gửi dữ liệu OUT, không ghi flash, không mở khóa.");
+        note.setText("DTPT/PPP decoder + DeviceReg GetStatus codec đã tích hợp. Hiện chưa khởi tạo DTPT trên WP8.1; không gửi lệnh USB/TCP, không ghi flash, không mở khóa.");
         note.setPadding(0,0,0,12);
         root.addView(note);
         Button scan = new Button(this);
@@ -42,6 +42,15 @@ public class MainActivity extends Activity {
         read.setText("Đọc thử endpoint IN 0x84 (1,2 giây)");
         read.setOnClickListener(v -> readEndpointIn());
         root.addView(read);
+        Button protocol = new Button(this);
+        protocol.setText("Xem gói DeviceReg GetStatus (chưa gửi)");
+        protocol.setOnClickListener(v -> {
+            byte[] req = DeviceRegProtocol.buildGetStatusRequest();
+            add("DeviceReg WP8 GetStatus request: " + DeviceRegProtocol.hex(req));
+            add("Đích dự kiến: 192.168.55.101:" + DeviceRegProtocol.PORT_WP8);
+            add("CHƯA GỬI: DTPT WP8.1 chưa được triển khai/xác minh.");
+        });
+        root.addView(protocol);
         log = new TextView(this);
         log.setTextIsSelectable(true);
         log.setTextSize(13);
@@ -53,7 +62,7 @@ public class MainActivity extends Activity {
     }
 
     private void add(String s) {
-        runOnUiThread(() -> log.append(s + "\\n"));
+        runOnUiThread(() -> log.append(s + "\n"));
     }
 
     private void scan() {
@@ -139,6 +148,9 @@ public class MainActivity extends Activity {
                         hex.append(String.format(java.util.Locale.US,"%02X",buffer[i]&0xff));
                     }
                     add("ĐỌC ĐƯỢC "+n+" byte: "+hex);
+                    byte[] frame = java.util.Arrays.copyOf(buffer, n);
+                    byte[] ppp = PppCodec.unescapeFrame(frame);
+                    add("Phân tích PPP: " + (ppp == null ? "không phải khung PPP HDLC hợp lệ (hoặc thiếu FCS)" : PppCodec.describe(ppp)));
                 }
             }catch(Exception e){add("Lỗi đọc USB: "+e.getClass().getSimpleName()+": "+e.getMessage());}
             finally{
