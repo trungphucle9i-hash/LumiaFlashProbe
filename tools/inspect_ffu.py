@@ -229,7 +229,13 @@ def main():
             partition_scan=[]
             for part in parts:
                 data=f.sectors(part["first_sector"],part["sectors"])
-                hits=[i for i in range(len(data)) if data.startswith(marker,i)][:16]
+                hits=[]
+                scan_from=0
+                while len(hits)<16:
+                    hit=data.find(marker,scan_from)
+                    if hit<0: break
+                    hits.append(hit)
+                    scan_from=hit+1
                 if hits:
                     partition_scan.append({
                         "name":part["name"],"first_sector":part["first_sector"],
