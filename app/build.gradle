@@ -7,7 +7,7 @@ android {
         applicationId 'vn.lumia.flashprobe'
         minSdk 23
         targetSdk 28
-        versionCode 1
-        versionName '0.2-readonly'
+        versionCode 5
+        versionName '0.5-dtpt-research'
     }
 }
