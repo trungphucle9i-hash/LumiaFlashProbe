@@ -12,10 +12,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Download source archive
+        run: |
+          mkdir source
+          curl -L --fail --retry 3 https://codeload.github.com/trungphucle9i-hash/LumiaFlashProbe/tar.gz/refs/heads/main | tar -xz --strip-components=1 -C source
+          cp -a source/. .
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
