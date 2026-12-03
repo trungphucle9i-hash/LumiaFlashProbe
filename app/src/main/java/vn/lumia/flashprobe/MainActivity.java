@@ -30,6 +30,10 @@ public class MainActivity extends Activity {
         note.setText("DTPT/PPP decoder + DeviceReg GetStatus codec đã tích hợp. Hiện chưa khởi tạo DTPT trên WP8.1; không gửi lệnh USB/TCP, không ghi flash, không mở khóa.");
         note.setPadding(0,0,0,12);
         root.addView(note);
+        Button flashRrkh = new Button(this);
+        flashRrkh.setText("ĐỌC RRKH QUA NOKIA FLASH APP (CHỈ ĐỌC)");
+        flashRrkh.setOnClickListener(v -> readNokiaFlashRrkh());
+        root.addView(flashRrkh);
         Button edl = new Button(this);
         edl.setText("ĐỌC THÔNG TIN QUALCOMM / RRKH (CHỈ ĐỌC)");
         edl.setOnClickListener(v -> readQualcommRkh());
@@ -71,6 +75,78 @@ public class MainActivity extends Activity {
         root.addView(sv,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         scan();
+    }
+
+
+    // Nokia Flash App only: VID 0421 PID 066E. Never send this packet to MTP PID 0661.
+    // Implements WPInternals ReadParam("RRKH"): 11-byte NOKXFR request, parameter at offset 7.
+    private void readNokiaFlashRrkh() {
+        UsbDevice target=null; UsbInterface intf=null; UsbEndpoint in=null,out=null;
+        for (UsbDevice d : usb.getDeviceList().values()) {
+            if (d.getVendorId()!=0x0421 || d.getProductId()!=0x066E) continue;
+            for (int i=0;i<d.getInterfaceCount();i++) {
+                UsbInterface x=d.getInterface(i); UsbEndpoint ei=null,eo=null;
+                for (int j=0;j<x.getEndpointCount();j++) {
+                    UsbEndpoint e=x.getEndpoint(j);
+                    if (e.getType()!=UsbConstants.USB_ENDPOINT_XFER_BULK) continue;
+                    if (e.getDirection()==UsbConstants.USB_DIR_IN) ei=e; else eo=e;
+                }
+                if (ei!=null && eo!=null) { target=d; intf=x; in=ei; out=eo; break; }
+            }
+            if (target!=null) break;
+        }
+        if (target==null) {
+            add("Không thấy Nokia Flash App 0421:066E. Máy đang ở MTP 0421:0661 thì app KHÔNG gửi lệnh nào.");
+            add("Chỉ tiếp tục khi Lumia hiện màn hình tia sét + bánh răng (Flash mode).");
+            return;
+        }
+        if (!usb.hasPermission(target)) {
+            add("Chưa có quyền USB cho Flash App. Bấm Quét thiết bị USB để cấp quyền, rồi bấm đọc RRKH.");
+            return;
+        }
+        final UsbDevice dev=target; final UsbInterface iface=intf;
+        final UsbEndpoint epIn=in,epOut=out;
+        new Thread(() -> {
+            UsbDeviceConnection c=usb.openDevice(dev);
+            if (c==null) { add("Không mở được Nokia Flash App."); return; }
+            boolean claimed=false;
+            try {
+                claimed=c.claimInterface(iface,true);
+                if (!claimed) { add("Không claim được Flash App interface; không gửi lệnh."); return; }
+                // First identify the active app with the documented read-only NOKV query.
+                byte[] infoReq={'N','O','K','V'};
+                int sent=c.bulkTransfer(epOut,infoReq,infoReq.length,2000);
+                if (sent!=4) { add("Flash App NOKV handshake thất bại; dừng, chưa hỏi RRKH."); return; }
+                byte[] info=readNokiaBulk(c,epIn,64,2500);
+                if (info==null || info.length<11 || info[0]!='N' || info[1]!='O' || info[2]!='K' || info[3]!='V') {
+                    add("Phản hồi không phải Nokia Flash App hợp lệ; dừng, không gửi RRKH.");
+                    return;
+                }
+                add("Đã xác nhận Nokia Flash App. App type="+(info[5]&255)+", protocol="+(info[6]&255)+"."+(info[7]&255));
+                byte[] req=new byte[11];
+                byte[] header={'N','O','K','X','F','R'};
+                System.arraycopy(header,0,req,0,header.length);
+                byte[] param={'R','R','K','H'};
+                System.arraycopy(param,0,req,7,param.length);
+                sent=c.bulkTransfer(epOut,req,req.length,2000);
+                if (sent!=req.length) { add("Gửi NOKXFR RRKH không đủ 11 byte; dừng."); return; }
+                byte[] response=readNokiaBulk(c,epIn,128,3000);
+                if (response==null || response.length<17) { add("Không nhận được phản hồi RRKH hợp lệ."); return; }
+                int n=response[16]&255;
+                if (n==0 || n>response.length-17) { add("Độ dài RRKH không hợp lệ: "+n); return; }
+                byte[] hash=Arrays.copyOfRange(response,17,17+n);
+                add("RRKH ("+n+" byte): "+toHex(hash,n));
+                add("Chỉ đọc RRKH. Không ghi flash, không đổi bootloader.");
+            } catch(Exception e) { add("Flash App: "+e.getClass().getSimpleName()+": "+e.getMessage()); }
+            finally { if(claimed) c.releaseInterface(iface); c.close(); }
+        }).start();
+    }
+
+    private static byte[] readNokiaBulk(UsbDeviceConnection c,UsbEndpoint ep,int max,int timeout) {
+        byte[] buf=new byte[max];
+        int n=c.bulkTransfer(ep,buf,buf.length,timeout);
+        if(n<=0) return null;
+        return Arrays.copyOf(buf,n);
     }
 
     // Read-only Qualcomm Sahara probe. No programmer upload or flash writes.
