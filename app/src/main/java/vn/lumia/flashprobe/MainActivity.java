@@ -165,54 +165,66 @@ public class MainActivity extends Activity {
     }
 
 
-    // WP7-derived experiment: MTP OpenSession must precede DTPT.
-    // This only starts a transport handshake; it never writes flash.
+    // Diagnostic only: inspect MTP endpoints and USB status; no DTPT/flash writes.
     private void startDtptHandshake() {
         UsbDevice d=findLumia();
         if(d==null || !usb.hasPermission(d)){add("Không thấy Lumia hoặc chưa cấp quyền USB.");return;}
         if(d.getInterfaceCount()<2){add("Thiếu Interface 0/1.");return;}
-        UsbInterface mtp=d.getInterface(0), net=d.getInterface(1);
-        UsbEndpoint mi=null,mo=null,ni=null,no=null;
-        for(int i=0;i<mtp.getEndpointCount();i++){UsbEndpoint e=mtp.getEndpoint(i);if(e.getType()==2){if(e.getDirection()==0)mi=e;else mo=e;}}
-        for(int i=0;i<net.getEndpointCount();i++){UsbEndpoint e=net.getEndpoint(i);if(e.getType()==2){if(e.getAddress()==0x84)ni=e;if(e.getAddress()==0x05)no=e;}}
-        if(mi==null||mo==null||ni==null||no==null){add("Không đủ endpoint MTP/DTPT dự kiến.");return;}
-        final UsbEndpoint fmi=mi,fmo=mo,fni=ni,fno=no;
-        add("Bắt đầu thử nghiệm MTP OpenSession → DTPT CLIENT.");
+        UsbInterface mtp=d.getInterface(0);
+        UsbEndpoint in=null,out=null;
+        for(int i=0;i<mtp.getEndpointCount();i++){
+            UsbEndpoint e=mtp.getEndpoint(i);
+            if(e.getType()==UsbConstants.USB_ENDPOINT_XFER_BULK){
+                if(e.getDirection()==UsbConstants.USB_DIR_IN) in=e; else out=e;
+            }
+        }
+        if(in==null||out==null){add("Interface 0 thiếu Bulk IN/OUT.");return;}
+        final UsbEndpoint fi=in,fo=out;
+        add("Bắt đầu chẩn đoán Interface 0 (MTP); KHÔNG gửi DTPT.");
         new Thread(() -> {
-            UsbDeviceConnection c=usb.openDevice(d); if(c==null){add("openDevice lỗi.");return;}
-            boolean a=false,b=false;
+            UsbDeviceConnection c=usb.openDevice(d);
+            if(c==null){add("openDevice thất bại.");return;}
+            boolean claimed=false;
             try {
-                a=c.claimInterface(mtp,false); if(!a){add("CLAIM MTP thất bại.");return;}
+                claimed=c.claimInterface(mtp,true);
+                add("CLAIM Interface 0 force=true: "+claimed);
+                if(!claimed)return;
+                add("MTP class/subclass/protocol="+mtp.getInterfaceClass()+"/"+mtp.getInterfaceSubclass()+"/"+mtp.getInterfaceProtocol());
+                add("Bulk IN=0x"+Integer.toHexString(fi.getAddress())+" maxPacket="+fi.getMaxPacketSize());
+                add("Bulk OUT=0x"+Integer.toHexString(fo.getAddress())+" maxPacket="+fo.getMaxPacketSize());
+                byte[] raw=c.getRawDescriptors();
+                add("Raw descriptors length="+(raw==null?0:raw.length));
+                byte[] statusIn=new byte[2],statusOut=new byte[2];
+                int si=c.controlTransfer(0x82,0,0,fi.getAddress(),statusIn,2,1000);
+                int so=c.controlTransfer(0x82,0,0,fo.getAddress(),statusOut,2,1000);
+                add("GET_STATUS IN="+si+" bytes="+toHex(statusIn,Math.max(0,si))+" OUT="+so+" bytes="+toHex(statusOut,Math.max(0,so)));
+                int ci=c.controlTransfer(0x02,1,0,fi.getAddress(),null,0,1000);
+                int co=c.controlTransfer(0x02,1,0,fo.getAddress(),null,0,1000);
+                add("CLEAR_FEATURE HALT IN="+ci+" OUT="+co);
                 byte[] cmd={12,0,0,0,1,0,2,16,0,0,0,0};
-                int w=c.bulkTransfer(fmo,cmd,12,1500); add("MTP OpenSession OUT: "+w+"/12");
-                byte[] resp=new byte[64]; int n=c.bulkTransfer(fmi,resp,64,1800);
-                if(n<12){add("Không có response MTP đủ dài: "+n+". Dừng.");return;}
-                int type=(resp[4]&255)|((resp[5]&255)<<8), code=(resp[6]&255)|((resp[7]&255)<<8);
-                add("MTP response type=0x"+Integer.toHexString(type)+" code=0x"+Integer.toHexString(code));
-                if(type!=3||code!=0x2001){add("MTP OpenSession chưa được xác nhận; không gửi DTPT.");return;}
-                add("MTP OpenSession xác nhận OK.");
-                c.releaseInterface(mtp); a=false;
-                b=c.claimInterface(net,false); if(!b){add("CLAIM Interface 1 thất bại.");return;}
-                int ctl=c.controlTransfer(0x21,0x22,1,1,null,0,1000);
-                add("Control request DTPT trả về: "+ctl);
-                boolean client=false;
-                long end=android.os.SystemClock.elapsedRealtime()+10000;
-                while(android.os.SystemClock.elapsedRealtime()<end){
-                    byte[] buf=new byte[2048]; int z=c.bulkTransfer(fni,buf,buf.length,1200);
-                    if(z<=0)continue;
-                    String hex=toHex(buf,z); add("IN "+z+" byte: "+hex);
-                    if(z==6 && new String(buf,0,z,java.nio.charset.StandardCharsets.US_ASCII).equals("CLIENT")){
-                        byte[] reply="CLIENTSERVER".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-                        int q=c.bulkTransfer(fno,reply,reply.length,1200);
-                        add("Đã nhận CLIENT; OUT CLIENTSERVER="+q+"/12"); client=true;
+                int w=c.bulkTransfer(fo,cmd,cmd.length,2500);
+                add("MTP OpenSession OUT="+w+"/12");
+                if(w==12){
+                    byte[] resp=new byte[64];
+                    int n=c.bulkTransfer(fi,resp,resp.length,2500);
+                    add("MTP response length="+n+(n>0?" data="+toHex(resp,n):""));
+                    if(n>=12){
+                        int type=(resp[4]&255)|((resp[5]&255)<<8);
+                        int code=(resp[6]&255)|((resp[7]&255)<<8);
+                        add("MTP type=0x"+Integer.toHexString(type)+" code=0x"+Integer.toHexString(code));
                     }
+                } else {
+                    add("OUT thất bại; không đọc response và không thử DTPT.");
                 }
-                add(client?"Đã qua bước CLIENT; PPP/LCP/IPCP chưa triển khai.":"Không thấy CLIENT trong 10 giây; WP8.1 có thể khác WP7.");
-            } catch(Exception e){add("DTPT lỗi: "+e.getClass().getSimpleName()+" "+e.getMessage());}
-            finally {if(b)add("Release Interface 1: "+c.releaseInterface(net));if(a)add("Release MTP: "+c.releaseInterface(mtp));c.close();add("Đóng USB; không ghi flash.");}
+            } catch(Exception e){add("MTP diagnostic exception: "+e.getClass().getSimpleName()+": "+e.getMessage());}
+            finally {if(claimed)add("Release Interface 0: "+c.releaseInterface(mtp));c.close();add("Đã đóng USB; không ghi flash.");}
         }).start();
     }
-    private static String toHex(byte[] b,int n){StringBuilder s=new StringBuilder();for(int i=0;i<n;i++){if(i>0)s.append(' ');s.append(String.format(java.util.Locale.US,"%02X",b[i]&255));}return s.toString();}
+    private static String toHex(byte[] b,int n){
+        StringBuilder s=new StringBuilder();
+        for(int i=0;i<n;i++){if(i>0)s.append(' ');s.append(String.format(java.util.Locale.US,"%02X",b[i]&255));}
+        return s.toString();
+    }
 
     private final BroadcastReceiver permissionReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
