@@ -69,3 +69,42 @@ jobs:
           path: resources/
           if-no-files-found: error
           retention-days: 14
+
+  inspect-rm885-ffu:
+    needs: fetch-rm885-resources
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Download RM-885 resources artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: RM885-unlock-resources
+          path: resources
+      - name: Download Vietnamese RM-885 stock FFU
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p firmware resources/emergency
+          curl -fL --retry 3 --retry-delay 10 \
+            "https://api.lumiadb.com/RM-885/RM885_3058.50000.1425.0001_RETAIL_apac_vietnam_205_01_443744_prd_signed.ffu" \
+            -o firmware/RM885_Vietnam_059S360.ffu
+          unzip -q resources/RM-885-emergency.zip -d resources/emergency
+          sha256sum firmware/RM885_Vietnam_059S360.ffu
+      - name: Inspect FFU, GPT, SBL1 root hash and SBL3 fit
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/inspect_ffu.py \
+            --ffu firmware/RM885_Vietnam_059S360.ffu \
+            --sbl3 resources/Engineering-SBL3-Lumia-520-620-625-720-1320.bin \
+            --loader resources/emergency/FAST8930_RM885.hex \
+            --prg resources/emergency/RM885_prg_v1.0.hex | tee RM885-preflight.json
+      - name: Upload preflight report only
+        uses: actions/upload-artifact@v4
+        with:
+          name: RM885-FFU-preflight-report
+          path: RM885-preflight.json
+          if-no-files-found: error
+          retention-days: 14
